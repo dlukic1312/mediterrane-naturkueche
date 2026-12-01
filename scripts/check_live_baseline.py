@@ -4,6 +4,7 @@ Never used as a regular candidate-content PR gate.
 import argparse
 import hashlib
 import json
+import time
 from pathlib import Path
 import urllib.request
 from urllib.parse import quote
@@ -33,6 +34,20 @@ def verify_published(approved, base_url):
     print(f"Verified {len(approved)}/{len(approved)} approved public paths")
 
 
+def verify_published_with_retry(approved, base_url, attempts=1, retry_delay=10):
+    if attempts < 1 or attempts > 6 or retry_delay < 0 or retry_delay > 60:
+        raise ValueError("Retry bounds: attempts 1..6; retry delay 0..60 seconds")
+    for attempt in range(1, attempts + 1):
+        try:
+            verify_published(approved, base_url)
+            return
+        except (OSError, ValueError):
+            if attempt == attempts:
+                raise
+            print(f"Published artifact not yet verified (attempt {attempt}/{attempts}); retrying in {retry_delay}s")
+            time.sleep(retry_delay)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["migration", "postdeploy"], required=True)
@@ -41,6 +56,8 @@ def main():
     parser.add_argument("--manifest", type=Path, default=Path("publish-manifest.json"))
     parser.add_argument("--approved-inventory", type=Path, required=True)
     parser.add_argument("--unchanged-from", type=Path)
+    parser.add_argument("--attempts", type=int, default=1)
+    parser.add_argument("--retry-delay", type=int, default=10)
     args = parser.parse_args()
     approved = json.loads(args.approved_inventory.read_text(encoding="utf-8"))
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -50,6 +67,6 @@ def main():
         if not args.unchanged_from: parser.error("migration requires --unchanged-from")
         require_unchanged(args.root, args.unchanged_from, manifest)
     elif args.unchanged_from: parser.error("--unchanged-from is only valid for migration")
-    verify_published(approved, args.base_url)
+    verify_published_with_retry(approved, args.base_url, args.attempts, args.retry_delay)
 
 if __name__ == "__main__": main()

@@ -10,10 +10,11 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_staged import validate, inventory
-from check_live_baseline import require_unchanged, verify_published
+from check_live_baseline import require_unchanged, verify_published, verify_published_with_retry
 import stage_pages
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -76,6 +77,7 @@ class PublicationContracts(unittest.TestCase):
             with contextlib.redirect_stdout(output): stage_pages.stage()
             self.assertIn("WARNING: unlisted potential public file",output.getvalue())
             self.assertIn("new-page.html",output.getvalue())
+            self.assertNotIn("review manifest intentionally): publish-manifest.json",output.getvalue())
             self.assertFalse((source/"_site/new-page.html").exists())
         finally: stage_pages.ROOT,stage_pages.OUT=old_root,old_out
     def test_exact_approved_published_bytes_and_mismatch(self):
@@ -89,6 +91,23 @@ class PublicationContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"exact approved artifact"):
                 verify_published(approved,url)
         finally: server.shutdown();server.server_close();worker.join()
+    def test_propagation_retry_succeeds_after_transient_mismatch(self):
+        with patch("check_live_baseline.verify_published", side_effect=[ValueError("old bytes"), None]) as verify, patch("check_live_baseline.time.sleep") as sleep:
+            verify_published_with_retry({}, "https://example.invalid", attempts=3, retry_delay=10)
+            self.assertEqual(verify.call_count, 2)
+            sleep.assert_called_once_with(10)
+    def test_propagation_retry_fails_after_bound(self):
+        with patch("check_live_baseline.verify_published", side_effect=ValueError("exact approved artifact")) as verify, patch("check_live_baseline.time.sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "exact approved artifact"):
+                verify_published_with_retry({}, "https://example.invalid", attempts=3, retry_delay=0)
+            self.assertEqual(verify.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+    def test_invalid_retry_bounds_fail_before_network(self):
+        with patch("check_live_baseline.verify_published") as verify:
+            for attempts, delay in [(0,10),(7,10),(1,-1),(1,61)]:
+                with self.assertRaisesRegex(ValueError,"Retry bounds"):
+                    verify_published_with_retry({}, "https://example.invalid", attempts, delay)
+            verify.assert_not_called()
     def test_regular_pr_has_no_live_gate_and_deploy_is_staged(self):
         root=Path(__file__).resolve().parents[1]
         pr=(root/".github/workflows/verify-pages.yml").read_text()

@@ -29,7 +29,7 @@ def stage():
             raise ValueError("Missing or linked file: " + entry)
     public_types = {".html", ".css", ".js", ".json", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico", ".txt", ".xml", ".woff", ".woff2"}
     for source in sorted(ROOT.iterdir()):
-        if source.is_file() and (source.suffix.lower() in public_types or source.name == "CNAME") and source.name not in entries:
+        if source.is_file() and (source.suffix.lower() in public_types or source.name == "CNAME") and source.name not in entries and source.name != "publish-manifest.json":
             print("WARNING: unlisted potential public file (review manifest intentionally): " + source.name)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         dest = Path(temp) / "site"
