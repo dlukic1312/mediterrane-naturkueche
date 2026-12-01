@@ -52,4 +52,5 @@ jobs:
         uses: actions/deploy-pages@v4
 
       - name: Verify published bytes against exact approved artifact
+        timeout-minutes: 5
         run: python3 scripts/check_live_baseline.py --mode postdeploy --attempts 6 --retry-delay 10 --base-url "${{ steps.deployment.outputs.page_url }}" --approved-inventory "${{ runner.temp }}/approved-public-inventory.json"
